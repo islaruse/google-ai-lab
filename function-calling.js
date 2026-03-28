@@ -8,7 +8,6 @@ if (!apiKey) {
 
 const genAI = new GoogleGenerativeAI(apiKey);
 
-// 1. Define our local Javascript function and data
 const serverStatuses = {
     "database": "online, 22ms ping",
     "frontend": "degraded, high memory usage",
@@ -20,7 +19,6 @@ function checkServerStatus(serverName) {
     return serverStatuses[serverName] || "unknown server";
 }
 
-// 2. Define the tool specification (Schema) for Gemini
 const serverTool = {
     functionDeclarations: [
         {
@@ -40,36 +38,35 @@ const serverTool = {
     ],
 };
 
-// 3. Initialize the model and attach the tool
 const model = genAI.getGenerativeModel({
     model: "gemini-2.5-flash",
     tools: [serverTool],
 });
 
 async function run() {
-    // We use startChat because tool calling is inherently a multi-turn conversation
     const chat = model.startChat();
-    const prompt = "Can you check if our auth server is currently running?";
+    const prompt = "What is the status of the billing server?";
 
     try {
         console.log(`User: ${prompt}`);
 
-        // Send the initial message
         let result = await chat.sendMessage(prompt);
         let response = result.response;
 
-        // 4. Check if the model decided it needs to call our function
-        if (response.functionCalls && response.functionCalls.length > 0) {
-            const call = response.functionCalls[0];
+        // FIXED: Execute the method to get the array of calls
+        const calls = response.functionCalls();
+
+        if (calls && calls.length > 0) {
+            const call = calls[0];
 
             if (call.name === "checkServerStatus") {
-                // 5. Execute our local Node.js function using the arguments the model provided
+                // Execute our local Node.js function
                 const statusResult = checkServerStatus(call.args.serverName);
 
                 console.log(`[Local Execution] Result: ${statusResult}`);
                 console.log(`[Sending Tool Result back to Gemini...]`);
 
-                // 6. Send the raw data back to the model so it can synthesize a natural language answer
+                // Send the raw data back to the model
                 result = await chat.sendMessage([{
                     functionResponse: {
                         name: "checkServerStatus",
