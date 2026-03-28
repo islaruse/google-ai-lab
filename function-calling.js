@@ -15,7 +15,7 @@ const serverStatuses = {
 };
 
 function checkServerStatus(serverName) {
-    console.log(`\n[Local Execution] Running checkServerStatus("${serverName}")...`);
+    console.log(`[Local Execution] Running checkServerStatus("${serverName}")...`);
     return serverStatuses[serverName] || "unknown server";
 }
 
@@ -29,7 +29,7 @@ const serverTool = {
                 properties: {
                     serverName: {
                         type: "STRING",
-                        description: "The name of the server to check (e.g., 'database', 'frontend', 'auth').",
+                        description: "The name of the server to check.",
                     },
                 },
                 required: ["serverName"],
@@ -45,39 +45,46 @@ const model = genAI.getGenerativeModel({
 
 async function run() {
     const chat = model.startChat();
-    const prompt = "What is the status of the billing server?";
+    // THE NEW PROMPT: Asking for all three servers at once
+    const prompt = "Can you give me a status report on the database, frontend, and auth servers?";
 
     try {
-        console.log(`User: ${prompt}`);
+        console.log(`User: ${prompt}\n`);
 
         let result = await chat.sendMessage(prompt);
         let response = result.response;
 
-        // FIXED: Execute the method to get the array of calls
         const calls = response.functionCalls();
 
         if (calls && calls.length > 0) {
-            const call = calls[0];
+            console.log(`[Gemini requested ${calls.length} parallel tool calls]\n`);
+            
+            // Array to batch all our local execution results
+            const toolResponses = [];
 
-            if (call.name === "checkServerStatus") {
-                // Execute our local Node.js function
-                const statusResult = checkServerStatus(call.args.serverName);
-
-                console.log(`[Local Execution] Result: ${statusResult}`);
-                console.log(`[Sending Tool Result back to Gemini...]`);
-
-                // Send the raw data back to the model
-                result = await chat.sendMessage([{
-                    functionResponse: {
-                        name: "checkServerStatus",
-                        response: { status: statusResult }
-                    }
-                }]);
-
-                console.log("\nGemini: " + result.response.text());
+            // Iterate over every parallel request the model made
+            for (const call of calls) {
+                if (call.name === "checkServerStatus") {
+                    const statusResult = checkServerStatus(call.args.serverName);
+                    
+                    // Package the result in the exact format the SDK demands
+                    toolResponses.push({
+                        functionResponse: {
+                            name: "checkServerStatus",
+                            response: { status: statusResult }
+                        }
+                    });
+                }
             }
+
+            console.log(`\n[Sending all ${toolResponses.length} batched results back to Gemini...]`);
+
+            // Send the entire array back in one shot
+            result = await chat.sendMessage(toolResponses);
+
+            console.log("\nGemini:\n" + result.response.text());
         } else {
-            console.log("\nGemini: " + response.text());
+            console.log("\nGemini:\n" + response.text());
         }
     } catch (error) {
         console.error("API Error:", error);
