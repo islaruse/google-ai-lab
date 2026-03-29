@@ -40,12 +40,19 @@ async function ingestProfile(filePath) {
     console.log(`[Ingestion] Reading profile: ${filePath}`);
     const content = fs.readFileSync(filePath, "utf-8");
 
+    // --- THE VALIDATION GATE ---
+    if (!content || content.trim() === "") {
+        console.error(`\n[Validation Failed] The file "${filePath}" is completely empty.`);
+        console.error(`[Action Required] Open the file, add your JSON data, save it, and try again.\n`);
+        return; // Exit the function immediately. Do not hit the API.
+    }
+    // ---------------------------
+
     console.log(`[Ingestion] Generating embedding via Gemini API...`);
     const vector = await generateEmbedding(content);
 
     const db = JSON.parse(fs.readFileSync(DB_FILE, "utf-8"));
 
-    // Store the raw text alongside its mathematical representation
     db.push({
         source: filePath,
         content: content,
